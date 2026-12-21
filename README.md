@@ -223,6 +223,12 @@ Note that options are overridden in the following order:
 
 - Command line args > Env vars > Config file
 
+## Upgrading from 5.x
+
+Version 6 enables the [migration lock](#migration-lock) by default. Before deploying, give the migration user read and write access to `migrations_lock`, or to `<collection>_lock` if you use a custom migrations collection. If you configure `lockCollection`, use the same name on every runner.
+
+Finish any running 5.x jobs before starting 6.x jobs. Older runners do not honor the lock. If your deployment already serializes migrations and you need to keep the previous permissions, set `MIGRATE_LOCK=false`, use `--lock false`, or pass `lock: false` to the API. Keep that external serialization in place while locking is disabled.
+
 ## Migration lock
 
 `up` and `down` (when there is something to import or run), `create`, `prune`, `sync` and `list` (when there are new files to import) take a lock in MongoDB before they change migration state. When several processes start at once, such as parallel deploy jobs or NestJS replicas that all migrate on bootstrap, one runs the pending migrations and the others wait, then re-read the state and skip what is already applied. A process with no competition takes the lock immediately and does not wait. An `up`, `down` or `list` with nothing to change only reads: it neither waits for nor writes the lock.
