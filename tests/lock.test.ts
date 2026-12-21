@@ -283,7 +283,7 @@ describe('migration lock', async () => {
       expect(error).toBeInstanceOf(Error)
       const { message } = error as Error
       expect(message).toMatch(/^Timed out after 300 ms waiting for the migration lock held by 'crashed-host:4242:dead' since \d{4}-\d\d-\d\dT[\d:.]+Z \(lease expires \d{4}-\d\d-\d\dT[\d:.]+Z unless renewed\)\./)
-      expect(message).toContain(`db.getCollection("${s.collection}_lock").deleteOne({ _id: "${s.collection}" })`)
+      expect(message).toContain(`db.getCollection("${s.collection}_lock").deleteOne({ _id: "${s.collection}", expiresAt: { $lte: new Date() } })`)
       expect(message).toContain('lock: false')
       expect(await count(s)).toBe(0)
       expect(await stateDocs(s)).toEqual([])

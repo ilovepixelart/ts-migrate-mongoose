@@ -53,7 +53,6 @@ export class Migrator {
   private readonly autosync: boolean
   private readonly cli: boolean
   private readonly lock: MigrationLock | undefined
-  private lease: Lease | undefined
 
   private constructor(options: MigratorOptions) {
     // Documented API contract: consumer migration files often query via
@@ -138,11 +137,11 @@ export class Migrator {
     if (this.lock && !(await this.hasMigrationsToImport())) {
       return this.logMigrations()
     }
-    return this.withLock(() => this.syncAndList())
+    return this.withLock((lease) => this.syncAndList(lease))
   }
 
-  private async syncAndList(): Promise<HydratedDocument<Migration>[]> {
-    await this.syncFromFs()
+  private async syncAndList(lease?: Lease): Promise<HydratedDocument<Migration>[]> {
+    await this.syncFromFs(lease)
     return this.logMigrations()
   }
 
@@ -163,16 +162,17 @@ export class Migrator {
       throw new Error(`Invalid migration name '${migrationName}'. Allowed characters: letters, digits, underscore, hyphen, and non-consecutive dots.`)
     }
 
-    return this.withLock(() => this.createMigration(migrationName))
+    return this.withLock((lease) => this.createMigration(migrationName, lease))
   }
 
-  private async createMigration(migrationName: string): Promise<HydratedDocument<Migration>> {
+  private async createMigration(migrationName: string, lease?: Lease): Promise<HydratedDocument<Migration>> {
     const existingMigration = await this.migrationModel.findOne({ name: migrationName }).exec()
     if (existingMigration) {
       throw new Error(`There is already a migration with name '${migrationName}' in the database`)
     }
 
-    await this.syncFromFs()
+    await this.syncFromFs(lease)
+    if (lease && !(await lease.confirm())) throw new Error('Lost the migration lock before creating a migration')
     const now = Date.now()
     const newMigrationFile = `${now.toString()}-${migrationName}.ts`
     fs.writeFileSync(path.join(this.migrationsPath, newMigrationFile), this.template)
@@ -198,18 +198,18 @@ export class Migrator {
       return this.noPendingMigrations(false)
     }
 
-    return this.withLock(() => this.runUntil(direction, migrationName, single))
+    return this.withLock((lease) => this.runUntil(direction, migrationName, single, lease))
   }
 
-  private async runUntil(direction: 'up' | 'down', migrationName: string | undefined, single: boolean): Promise<HydratedDocument<Migration>[]> {
-    await this.syncFromFs()
+  private async runUntil(direction: 'up' | 'down', migrationName: string | undefined, single: boolean, lease?: Lease): Promise<HydratedDocument<Migration>[]> {
+    await this.syncFromFs(lease)
 
     const migrationsToRun = this.oncePerFile(await this.findPending(direction, migrationName, single))
     if (!migrationsToRun.length) {
-      return this.noPendingMigrations()
+      return this.noPendingMigrations(true, lease)
     }
 
-    const migrationsRan = await this.runMigrations(migrationsToRun, direction)
+    const migrationsRan = await this.runMigrations(migrationsToRun, direction, lease)
     if (migrationsToRun.length === migrationsRan.length && migrationsRan.length > 0) {
       this.log(chalk.green('All migrations finished successfully'))
     }
@@ -290,10 +290,10 @@ export class Migrator {
    * This functionality is opposite of prune()
    */
   async sync(): Promise<HydratedDocument<Migration>[]> {
-    return this.withLock(() => this.syncFromFs())
+    return this.withLock((lease) => this.syncFromFs(lease))
   }
 
-  private async syncFromFs(): Promise<HydratedDocument<Migration>[]> {
+  private async syncFromFs(lease?: Lease): Promise<HydratedDocument<Migration>[]> {
     try {
       const { migrationsInFs } = await this.getMigrations()
 
@@ -301,6 +301,8 @@ export class Migrator {
 
       migrationsToImport = await this.choseMigrations(migrationsToImport, 'The following migrations exist in the migrations folder but not in the database.\nSelect the ones you want to import into the database')
 
+      // A prompt can outlast the lease, even if the initial read was protected.
+      if (migrationsToImport.length && lease && !(await lease.confirm())) throw new Error('Lost the migration lock before importing migrations')
       return this.syncMigrations(migrationsToImport)
     } catch (error) {
       throw new Error('Could not synchronize migrations in the migrations folder up to the database', { cause: error })
@@ -315,10 +317,10 @@ export class Migrator {
    * This functionality is opposite of sync().
    */
   async prune(): Promise<HydratedDocument<Migration>[]> {
-    return this.withLock(() => this.pruneMigrations())
+    return this.withLock((lease) => this.pruneMigrations(lease))
   }
 
-  private async pruneMigrations(): Promise<HydratedDocument<Migration>[]> {
+  private async pruneMigrations(lease?: Lease): Promise<HydratedDocument<Migration>[]> {
     try {
       let migrationsDeleted: HydratedDocument<Migration>[] = []
 
@@ -331,6 +333,7 @@ export class Migrator {
       if (migrationsToDelete.length) {
         migrationsDeleted = await this.migrationModel.find({ name: { $in: migrationsToDelete } }).exec()
         this.log(`${chalk.red('Removing')} migration(s) from database:\n${chalk.cyan(migrationsToDelete.join('\n'))}`)
+        if (lease && !(await lease.confirm())) throw new Error('Lost the migration lock before pruning migrations')
         await this.migrationModel.deleteMany({ name: { $in: migrationsToDelete } }).exec()
       }
 
@@ -344,16 +347,14 @@ export class Migrator {
    * Runs an operation that changes migration state while holding the
    * migration lock, so that concurrent processes take turns.
    */
-  private async withLock<T>(operation: () => Promise<T>): Promise<T> {
+  private async withLock<T>(operation: (lease?: Lease) => Promise<T>): Promise<T> {
     if (!this.lock) {
       return operation()
     }
     const lease = await this.lock.acquire()
-    this.lease = lease
     try {
-      return await operation()
+      return await operation(lease)
     } finally {
-      this.lease = undefined
       await lease.release()
     }
   }
@@ -372,11 +373,11 @@ export class Migrator {
    * Logs a message to the console if there are no pending migrations
    * In cli mode, it also lists all migrations and their status
    */
-  private async noPendingMigrations(sync = true): Promise<HydratedDocument<Migration>[]> {
+  private async noPendingMigrations(sync: boolean, lease?: Lease): Promise<HydratedDocument<Migration>[]> {
     this.log(chalk.yellow('There are no pending migrations'))
     if (this.cli) {
       this.log(chalk.cyan('Current migrations status:'))
-      await (sync ? this.syncAndList() : this.logMigrations())
+      await (sync ? this.syncAndList(lease) : this.logMigrations())
     }
     return []
   }
@@ -486,33 +487,40 @@ export class Migrator {
   /**
    * Run migrations in a given direction
    */
-  private async runMigrations(migrationsToRun: HydratedDocument<Migration>[], direction: 'down' | 'up'): Promise<HydratedDocument<Migration>[]> {
+  private async runMigrations(migrationsToRun: HydratedDocument<Migration>[], direction: 'down' | 'up', lease?: Lease): Promise<HydratedDocument<Migration>[]> {
     const migrationsRan: HydratedDocument<Migration>[] = []
     const migrationsRoot = path.resolve(this.migrationsPath) + path.sep
     for (const migration of migrationsToRun) {
-      // Migrations run one after another, so the lease is confirmed once per step
-      const held = this.lease ? await this.lease.confirm() : true // NOSONAR
-      if (!held) {
-        throw new Error(`Stopped before migration '${migration.name}': the migration lock was lost because its lease expired, so another process may be running migrations. Run the command again to continue.`)
-      }
       const baseMigrationPath = path.resolve(path.join(this.migrationsPath, migration.filename))
       if (!baseMigrationPath.startsWith(migrationsRoot)) {
         throw new Error(`Refusing to import migration '${migration.filename}' — resolved path escapes the migrations directory.`)
       }
       const migrationFilePath = resolveMigrationFile(baseMigrationPath)
       const fileUrl = pathToFileURL(migrationFilePath).href
+      // Importing a migration also executes its top-level code.
+      if (lease && !(await lease.confirm())) throw new Error(`Lost the migration lock before importing '${migration.name}'`)
       const migrationFunctions = (await import(fileUrl)) as MigrationFunctions | MigrationFunctionsDefault
       const migrationFunction = (migrationFunctions as MigrationFunctionsDefault).default?.[direction] ?? (migrationFunctions as MigrationFunctions)[direction]
       if (!migrationFunction) {
         throw new Error(`The '${direction}' export is not defined in ${migration.filename}.`)
       }
 
+      // Dynamic imports can take longer than a lease. Check immediately before invoking user code.
+      if (lease && !(await lease.confirm())) {
+        throw new Error(`Stopped before migration '${migration.name}': the migration lock was lost`)
+      }
       try {
         await migrationFunction(this.connection)
+      } catch (error) {
+        throw new Error(`Failed to run migration with name '${migration.name}' due to an error`, { cause: error })
+      }
+      if (lease && !(await lease.confirm())) {
+        throw new Error(`Lost the migration lock during '${migration.name}'. Check its side effects before retrying. This runner did not record completion.`)
+      }
 
-        this.logMigrationStatus(direction, migration.filename)
-
+      try {
         await this.migrationModel.updateMany({ name: migration.name }, { $set: { state: direction } }).exec()
+        this.logMigrationStatus(direction, migration.filename)
         migrationsRan.push(migration)
       } catch (error) {
         throw new Error(`Failed to run migration with name '${migration.name}' due to an error`, { cause: error })

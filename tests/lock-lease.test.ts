@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import mongoose from 'mongoose'
 import { Migrator } from '../src/index'
+import * as prompts from '../src/prompts'
 import { create } from './mongo/server'
 
 // A 300 ms lease (renewed every 100 ms) stands in for the real one so that a
@@ -56,7 +57,40 @@ describe('migration lock lease', async () => {
     expect(await ledger(s.ledger)).toEqual(['slow'])
   })
 
-  it('stops before the next migration once the lease was lost to another process', async () => {
+  it.each(['sync', 'prune'] as const)('does not write after a takeover at the %s prompt', async (operation) => {
+    const s = scenario({ '1700000000000-first.ts': 'export async function up() {}' })
+    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, autosync: false })
+    open.push(migrator)
+    const state = admin.collection(s.collection)
+    if (operation === 'prune') await state.insertOne({ name: 'missing', createdAt: new Date(1600000000000), state: 'down' })
+    const before = await state.find().toArray()
+    const locks = admin.collection(`${s.collection}_lock`)
+    const prompt = vi.spyOn(prompts, 'checkbox').mockImplementationOnce(async ({ choices }) => {
+      await locks.updateMany({}, { $set: { holder: 'replacement' } })
+      return choices.map((choice) => choice.value)
+    })
+    try {
+      await expect(migrator[operation]()).rejects.toMatchObject({ cause: expect.objectContaining({ message: expect.stringContaining('Lost the migration lock') }) })
+      expect(prompt).toHaveBeenCalledOnce()
+      expect(await state.find().toArray()).toEqual(before)
+      expect((await locks.findOne({}))?.holder).toBe('replacement')
+    } finally {
+      prompt.mockRestore()
+    }
+  })
+
+  it('does not renew an expired lease or record the last migration as applied', async () => {
+    const s = scenario({
+      '1700000000000-final.ts': `export async function up(connection) {
+  await connection.collection('LOCK').updateMany({}, { $set: { expiresAt: new Date(0) } })
+}`,
+    })
+    const migrator = await connect(s)
+    await expect(migrator.run('up')).rejects.toThrow("Lost the migration lock during 'final'")
+    expect((await admin.collection(s.collection).findOne({ name: 'final' }))?.state).toBe('down')
+  })
+
+  it('does not mark a migration applied or start another after losing ownership', async () => {
     const s = scenario({
       '1700000000000-first.ts': `export async function up(connection) {
   await connection.collection('LEDGER').insertOne({ id: 'first' })
@@ -67,9 +101,9 @@ describe('migration lock lease', async () => {
 }`,
     })
     const migrator = await connect(s)
-    await expect(migrator.run('up')).rejects.toThrow("Stopped before migration 'second': the migration lock was lost")
+    await expect(migrator.run('up')).rejects.toThrow("Lost the migration lock during 'first'")
     expect(await ledger(s.ledger)).toEqual(['first'])
-    expect((await admin.collection(s.collection).find().sort({ createdAt: 1 }).toArray()).map((doc) => doc.state)).toEqual(['up', 'down'])
+    expect((await admin.collection(s.collection).find().sort({ createdAt: 1 }).toArray()).map((doc) => doc.state)).toEqual(['down', 'down'])
     expect((await admin.collection(`${s.collection}_lock`).find().toArray()).map((doc) => doc.holder)).toEqual(['someone-else'])
   })
 })

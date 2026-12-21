@@ -357,5 +357,12 @@ export const configurationScenarios: Scenario[] = [
       }
     },
   },
+  {
+    name: 'lock-options',
+    run: async ({ cli }) => {
+      const env = { MIGRATE_LOCK: 'invalid', MIGRATE_LOCK_TIMEOUT: '0', MIGRATE_LOCK_COLLECTION: 'custom_lock' }
+      return { steps: [await cli(['list'], { env }), await cli(['list', '--lock', 'true', '--lock-timeout', '0', '--lock-collection', 'cli_lock'], { env })] }
+    },
+  },
   ...precedenceScenarios,
 ]

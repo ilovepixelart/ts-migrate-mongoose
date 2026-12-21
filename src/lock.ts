@@ -14,7 +14,7 @@ interface LockDocument {
 
 /**
  * A held lock. `confirm()` renews the lease and resolves false once the
- * document belongs to another holder, which only happens after it expired.
+ * lease has expired, disappeared or changed hands.
  */
 export interface Lease {
   confirm(): Promise<boolean>
@@ -99,9 +99,9 @@ export class MigrationLock {
 
   private startLease(holder: string): Lease {
     const collection = this.collection()
-    const filter = { _id: this.key, holder } as object
+    const filter = { _id: this.key, holder }
     const renew = async (): Promise<boolean> => {
-      const result = await collection.updateOne(filter, { $set: { expiresAt: new Date(Date.now() + this.leaseMs) } })
+      const result = await collection.updateOne({ ...filter, expiresAt: { $gt: new Date() } } as object, { $set: { expiresAt: new Date(Date.now() + this.leaseMs) } })
       return result.matchedCount === 1
     }
     // A failed renewal is retried on the next tick. Whether the lease is still
@@ -118,7 +118,7 @@ export class MigrationLock {
         clearInterval(timer)
         // A document that cannot be removed expires with its lease; failing
         // here would hide the outcome of the work the lock guarded.
-        await collection.deleteOne(filter).catch(() => undefined)
+        await collection.deleteOne(filter as object).catch(() => undefined)
       },
     }
   }
@@ -130,7 +130,7 @@ export class MigrationLock {
 
   private async timeoutError(): Promise<Error> {
     const held = await this.describeHolder()
-    const remove = `db.getCollection(${JSON.stringify(this.collectionName)}).deleteOne({ _id: ${JSON.stringify(this.key)} })`
-    return new Error(`Timed out after ${this.timeout} ms waiting for the migration lock${held}. If no other process is running migrations, wait for the lease to expire or remove the lock with ${remove}. To run without the lock, set lock: false (CLI --lock false, env MIGRATE_LOCK=false).`)
+    const remove = `db.getCollection(${JSON.stringify(this.collectionName)}).deleteOne({ _id: ${JSON.stringify(this.key)}, expiresAt: { $lte: new Date() } })`
+    return new Error(`Timed out after ${this.timeout} ms waiting for the migration lock${held}. If no other process is running migrations, wait for the lease to expire or remove only an expired lock with ${remove}. To run without the lock, set lock: false (CLI --lock false, env MIGRATE_LOCK=false).`)
   }
 }

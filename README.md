@@ -229,8 +229,8 @@ Note that options are overridden in the following order:
 
 - The lock is one document per migrations collection in `<collection>_lock` (for the default collection, `migrations_lock`). It records the holder (`host:pid:id`), when it was taken, and when its lease expires. The holder renews the 60 second lease every 20 seconds and removes the document when it finishes.
 - A waiting process retries every 500 ms for up to `lockTimeout` milliseconds (default 300000, 5 minutes), then fails with an error naming the holder. The CLI prints one line naming the holder when it starts waiting. `lockTimeout: 0` fails at once instead of waiting. In NestJS that error fails the bootstrap.
-- If a holder crashes, is killed, or is interrupted with Ctrl+C at an import or prune prompt, its lock expires one lease (at most 60 seconds) after its last renewal and the next process takes it over. A TTL index on `expiresAt` also removes the leftover document. To clear a stale lock sooner, run the command printed in the timeout error, for example `db.getCollection("migrations_lock").deleteOne({ _id: "migrations" })`.
-- The lease is renewed by a timer, so a migration that blocks the event loop (synchronous work, no `await`) for more than 60 seconds can lose the lock to a waiting process. Before each migration the holder confirms with MongoDB that it still holds the lock; if not, it stops with an error instead of running alongside the new holder. The migration that was running when the lease lapsed is not recorded as applied, so the new holder runs it again. Expiry compares clocks across hosts, so keep them in sync (NTP).
+- After a crash or interruption, a waiting process can take over when the lease expires. No manual deletion is necessary.
+- A blocked event loop or a network outage can prevent renewal. Keep host clocks synchronized. The runner checks ownership before invoking a migration and again before recording its state. These checks cannot make application writes and lease ownership atomic. After a takeover, another process may repeat work. Make migrations idempotent and inspect any partial effects before retrying.
 - `list` without new files to import only reads, so a status check does not wait behind a running migration.
 - Changing migration state needs read and write access to the lock collection; creating the TTL index is attempted and skipped if not permitted. `--lock` and `MIGRATE_LOCK` accept only `true` or `false`. Set `lock: false` (`--lock false`, `MIGRATE_LOCK=false`) to run without the lock, as in 5.4.0 and earlier, if your database user cannot write to that collection or you already serialize migrations yourself.
 
@@ -382,7 +382,7 @@ import { MigrationModule } from 'ts-migrate-mongoose/nest'
 export class AppModule {}
 ```
 
-Runs all pending up migrations on application bootstrap. Replicas that start together take turns through the [migration lock](#migration-lock), so each migration runs once. For custom control:
+Runs all pending up migrations on application bootstrap. Replicas that start together take turns through the [migration lock](#migration-lock), while the lease remains valid. For custom control:
 
 ```typescript
 MigrationModule.forRoot({

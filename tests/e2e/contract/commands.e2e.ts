@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { adding, created, DOC_KEYS, db, fail, migrationDoc, names, ok, readmeHelp, scenario, states, steps, TEMPLATE, URI_REQUIRED, work } from './observations'
 
 describe('CLI binary', () => {
+  it('law lock-options: explicit options override an invalid lock environment value', () => {
+    expect(steps('lock-options')).toEqual([fail('migrate list', "MIGRATE_LOCK must be true or false, received 'invalid'\n"), fail('migrate list --lock true --lock-timeout 0 --lock-collection cli_lock', URI_REQUIRED)])
+  })
+
   it('law cli-help: prints the README help text for no command, -h, --help and a command with --help', () => {
     const help = `${readmeHelp()}\n`
     expect(steps('help')).toEqual([ok('migrate', help), ok('migrate -h', help), ok('migrate --help', help), ok('migrate up --help', help)])
@@ -194,6 +198,7 @@ describe('CLI binary', () => {
   // zero. A fix fails this test.
   it('law sync-idempotent: known defect: re-imports a migration whose timestamp has a leading zero on every sync', () => {
     const [, , up] = steps('leading-zero-timestamp')
+    expect(up?.stdout).toContain('Found 3 state documents for <timestamp>-zero; running it once')
     expect(up?.exitCode).toBe(1)
     expect(up?.stderr).toContain(`Cannot find module '${work('leading-zero-timestamp')}/migrations/<timestamp>-zero'`)
     expect(names(db('leading-zero-timestamp').migrations)).toEqual(['zero', 'zero', 'zero'])

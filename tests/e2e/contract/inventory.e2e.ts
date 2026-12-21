@@ -19,7 +19,7 @@ const scenarioSources = [...sources(path.join(import.meta.dirname, '..', 'scenar
 describe('documented surface inventory', () => {
   it('reads a non-trivial inventory from the README', () => {
     expect(documentedCommands).toEqual(['list', 'create', 'up', 'down', 'prune'])
-    expect(documentedFlags).toHaveLength(19)
+    expect(documentedFlags).toHaveLength(22)
   })
 
   it.each(documentedCommands)('runs the %s command in at least one scenario', (command) => {
