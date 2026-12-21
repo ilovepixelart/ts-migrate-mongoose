@@ -10,6 +10,7 @@ interface Change {
   path: string
   pr: number
   reason: string
+  expected?: { baseline: string; candidate: string }
   // The mongoose major versions the change shows on; every version when left out.
   mongoose?: number[]
 }
@@ -41,6 +42,12 @@ const differences = (baseline: unknown, candidate: unknown, at = ''): Difference
 describe(`differential against ts-migrate-mongoose@${allowlist.baseline}`, () => {
   const found = differences(load('baseline'), load('candidate'))
   const allowed = new Set(changes.map((change) => change.path))
+
+  it('matches the exact values for versioned allowlist entries', () => {
+    for (const change of changes) {
+      if (change.expected) expect(found.find((difference) => difference.path === change.path)).toMatchObject(change.expected)
+    }
+  })
 
   it('matches the published baseline except for allowlisted changes', () => {
     expect(found.filter((difference) => !allowed.has(difference.path))).toEqual([])
