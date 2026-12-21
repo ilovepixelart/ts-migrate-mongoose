@@ -390,9 +390,10 @@ describe('migration lock', async () => {
   })
 
   describe('CLI options', () => {
-    const env = { ...process.env }
+    // Restore each native environment entry in place. Replacing process.env can
+    // leave the CLI children inheriting MIGRATE_LOCK=false on Node 24.
     afterEach(() => {
-      process.env = { ...env }
+      vi.unstubAllEnvs()
     })
 
     it('parses --lock, --lock-timeout and --lock-collection', async () => {
@@ -421,7 +422,7 @@ describe('migration lock', async () => {
       const s = scenario()
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
       await expect(cli('up', ...cliOptions(s), '--lock', value)).rejects.toThrow(`--lock must be true or false, received '${value}'`)
-      process.env.MIGRATE_LOCK = value
+      vi.stubEnv('MIGRATE_LOCK', value)
       await expect(cli('up', ...cliOptions(s))).rejects.toThrow(`MIGRATE_LOCK must be true or false, received '${value}'`)
       expect(await count(s)).toBe(0)
     })
@@ -449,11 +450,11 @@ describe('migration lock', async () => {
     it('reads MIGRATE_LOCK, MIGRATE_LOCK_TIMEOUT and MIGRATE_LOCK_COLLECTION', async () => {
       const s = scenario()
       await holdLock(s, 60_000, 'env_lock')
-      process.env.MIGRATE_LOCK_TIMEOUT = '0'
-      process.env.MIGRATE_LOCK_COLLECTION = 'env_lock'
+      vi.stubEnv('MIGRATE_LOCK_TIMEOUT', '0')
+      vi.stubEnv('MIGRATE_LOCK_COLLECTION', 'env_lock')
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
       await expect(cli('up', ...cliOptions(s))).rejects.toThrow(/^Timed out after 0 ms .*db.getCollection\("env_lock"\)/s)
-      process.env.MIGRATE_LOCK = 'false'
+      vi.stubEnv('MIGRATE_LOCK', 'false')
       vi.spyOn(console, 'log').mockImplementation(() => undefined)
       await cli('up', ...cliOptions(s))
       expect(await count(s)).toBe(1)
@@ -476,7 +477,7 @@ describe('migration lock', async () => {
     it('command line beats env for --lock', async () => {
       const s = scenario()
       await holdLock(s, 60_000)
-      process.env.MIGRATE_LOCK = 'false'
+      vi.stubEnv('MIGRATE_LOCK', 'false')
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
       await expect(cli('up', ...cliOptions(s), '--lock', 'true', '--lock-timeout', '0')).rejects.toThrow(/^Timed out/)
     })
