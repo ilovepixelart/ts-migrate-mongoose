@@ -2,6 +2,15 @@
   "baseline": "5.4.0",
   "changes": [
     {
+      "path": "/manifest/manifest/dependencies/tsx",
+      "pr": 536,
+      "expected": {
+        "baseline": "4.23.15",
+        "candidate": "4.23.16"
+      },
+      "reason": "The packed CLI updates its tsx runtime dependency from 4.23.15 to 4.23.16."
+    },
+    {
       "path": "/env-edge-cases/steps/0/exitCode",
       "pr": 526,
       "reason": "mongoose 6 and 7 stored the migrations of an empty collection name in a collection named \"s\"; the name is now rejected as mongoose 8 and later reject it.",
