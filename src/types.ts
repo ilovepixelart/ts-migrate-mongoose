@@ -33,7 +33,7 @@ interface CommonOptions {
   templatePath?: string
   collection?: string
   autosync?: boolean
-  /** Take a lock in MongoDB before changing migration state, so concurrent processes run each migration once. Default `true`. */
+  /** Take a lock in MongoDB before changing migration state, so concurrent processes run each migration once. Default `false`. */
   lock?: boolean
   /** Milliseconds to wait for another process to release the lock before failing. Default `300000`. */
   lockTimeout?: number

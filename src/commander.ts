@@ -204,7 +204,7 @@ const optionDefs = {
   'migrations-path': { type: 'string' as const, short: 'm', arg: '<path>', description: 'path to the migration files' },
   'template-path': { type: 'string' as const, short: 't', arg: '<path>', description: 'template file to use when creating a migration' },
   mode: { type: 'string' as const, arg: '<string>', description: 'environment mode to use .env.[mode] file' },
-  lock: { type: 'string' as const, arg: '<boolean>', description: 'take the migration lock before changing migration state (default true)' },
+  lock: { type: 'string' as const, arg: '<boolean>', description: 'take the migration lock before changing migration state (default false)' },
   'lock-timeout': { type: 'string' as const, arg: '<ms>', description: 'how long to wait for another process to release the lock (default 300000)' },
   'lock-collection': { type: 'string' as const, arg: '<name>', description: 'collection that holds the lock (default <collection>_lock)' },
   single: { type: 'boolean' as const, short: 's', description: 'run single migration (up/down only)', default: false },

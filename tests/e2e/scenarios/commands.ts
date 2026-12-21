@@ -151,7 +151,7 @@ export const commandScenarios: Scenario[] = [
         await sync('pick_all_twice', ['a', 'a', '\r']),
         await sync('pick_none', ['\r']),
         await sync('pick_unknown_key', ['x', '#', '\r']),
-        await sync('interrupted', ['\u0003']),
+        await tty(['list', '-d', uri, '-c', 'interrupted'], ['\u0003'], { env: { MIGRATE_LOCK: 'true' } }),
       )
       remove('migrations/1700000000001-first.ts')
       remove('migrations/1700000000002-second.ts')
@@ -199,7 +199,7 @@ export const commandScenarios: Scenario[] = [
     run: async (context) => {
       const { tty, uri, write, db } = context
       write('migrations/1700000000001-first.ts', people('first'))
-      const steps = [await tty(['list', '-d', uri, '-c', 'terminated'], ['<signal:SIGTERM>']), await tty(['list', '-d', uri, '-c', 'hung_up'], ['<signal:SIGHUP>'])]
+      const steps = [await tty(['list', '-d', uri, '-c', 'terminated'], ['<signal:SIGTERM>'], { env: { MIGRATE_LOCK: 'true' } }), await tty(['list', '-d', uri, '-c', 'hung_up'], ['<signal:SIGHUP>'], { env: { MIGRATE_LOCK: 'true' } })]
       return { steps, db: await db() }
     },
   },
