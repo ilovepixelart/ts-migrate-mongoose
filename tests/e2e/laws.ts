@@ -12,6 +12,11 @@ export interface Law {
 
 export const laws: Law[] = [
   {
+    id: 'lock-options',
+    statement: 'The CLI rejects invalid lock booleans and accepts explicit lock options before reading environment defaults.',
+    subjects: ['--lock', '--lock-timeout', '--lock-collection', 'env:MIGRATE_LOCK', 'env:MIGRATE_LOCK_TIMEOUT', 'env:MIGRATE_LOCK_COLLECTION'],
+  },
+  {
     id: 'cli-exit',
     statement: 'Every command exits 0 with nothing on stderr when it succeeds, and 1 with the reason on stderr when it fails.',
     subjects: ['cli:list', 'cli:create', 'cli:up', 'cli:down', 'cli:prune'],

@@ -55,6 +55,14 @@ describe('CLI interactive prompt on a TTY', () => {
     }
   })
 
+  it.each([
+    ['interactive', 'interrupted'],
+    ['interactive-signals', 'terminated'],
+    ['interactive-signals', 'hung_up'],
+  ] as const)('law prompt: %s leaves only the expiring lease for %s', (name, collection) => {
+    expect(db(name)[`${collection}_lock`]).toEqual([{ _id: collection, holder: expect.any(String), acquiredAt: '<date>', expiresAt: '<date>' }])
+  })
+
   it('law prompt: exits with code 130 on Ctrl+C without importing anything', () => {
     expect(interrupted?.exitCode).toBe(130)
     expect(interrupted?.stdout).not.toContain('✔')

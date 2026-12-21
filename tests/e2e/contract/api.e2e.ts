@@ -21,7 +21,7 @@ describe('programmatic API', () => {
 
   it('law module-formats: exports Migrator and the Env enum', () => {
     expect(result.exports).toEqual(['Env', 'Migrator'])
-    expect(result.env).toEqual(Object.fromEntries(['MIGRATE_CONFIG_PATH', 'MIGRATE_MONGO_COLLECTION', 'MIGRATE_MIGRATIONS_PATH', 'MIGRATE_AUTOSYNC', 'MIGRATE_CLI', 'MIGRATE_MODE', 'MIGRATE_MONGO_URI', 'MIGRATE_TEMPLATE_PATH'].map((key) => [key, key])))
+    expect(result.env).toEqual(Object.fromEntries(['MIGRATE_CONFIG_PATH', 'MIGRATE_MONGO_COLLECTION', 'MIGRATE_MIGRATIONS_PATH', 'MIGRATE_AUTOSYNC', 'MIGRATE_LOCK', 'MIGRATE_LOCK_TIMEOUT', 'MIGRATE_LOCK_COLLECTION', 'MIGRATE_CLI', 'MIGRATE_MODE', 'MIGRATE_MONGO_URI', 'MIGRATE_TEMPLATE_PATH'].map((key) => [key, key])))
     expect(result.isMigrator).toBe(true)
   })
 

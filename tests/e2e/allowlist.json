@@ -55,6 +55,91 @@
       "path": "/env-mode-outside/db/migrations",
       "pr": 526,
       "reason": "An env file named by a --mode that leads outside the working directory was read; it is now ignored like a missing one."
+    },
+    {
+      "path": "/help/steps/0/stdout",
+      "pr": 523,
+      "reason": "Lock options appear in the CLI usage text."
+    },
+    {
+      "path": "/help/steps/1/stdout",
+      "pr": 523,
+      "reason": "Lock options appear in the CLI usage text."
+    },
+    {
+      "path": "/help/steps/2/stdout",
+      "pr": 523,
+      "reason": "Lock options appear in the CLI usage text."
+    },
+    {
+      "path": "/help/steps/3/stdout",
+      "pr": 523,
+      "reason": "Lock options appear in the CLI usage text."
+    },
+    {
+      "path": "/argument-errors/steps/4/stderr",
+      "pr": 523,
+      "reason": "Lock options appear in the CLI usage text."
+    },
+    {
+      "path": "/interactive/db/interrupted_lock",
+      "pr": 523,
+      "reason": "An interrupted process leaves a lease until expiry."
+    },
+    {
+      "path": "/interactive-signals/db/hung_up_lock",
+      "pr": 523,
+      "reason": "An interrupted process leaves a lease until expiry."
+    },
+    {
+      "path": "/interactive-signals/db/terminated_lock",
+      "pr": 523,
+      "reason": "An interrupted process leaves a lease until expiry."
+    },
+    {
+      "path": "/leading-zero-timestamp/steps/2/stdout",
+      "pr": 523,
+      "reason": "Warn before running a duplicate migration file once."
+    },
+    {
+      "path": "/api-esm/result/env/MIGRATE_LOCK",
+      "pr": 523,
+      "reason": "The Env enum exposes migration lock settings."
+    },
+    {
+      "path": "/api-esm/result/env/MIGRATE_LOCK_TIMEOUT",
+      "pr": 523,
+      "reason": "The Env enum exposes migration lock settings."
+    },
+    {
+      "path": "/api-esm/result/env/MIGRATE_LOCK_COLLECTION",
+      "pr": 523,
+      "reason": "The Env enum exposes migration lock settings."
+    },
+    {
+      "path": "/api-cjs/result/env/MIGRATE_LOCK",
+      "pr": 523,
+      "reason": "The Env enum exposes migration lock settings."
+    },
+    {
+      "path": "/api-cjs/result/env/MIGRATE_LOCK_TIMEOUT",
+      "pr": 523,
+      "reason": "The Env enum exposes migration lock settings."
+    },
+    {
+      "path": "/api-cjs/result/env/MIGRATE_LOCK_COLLECTION",
+      "pr": 523,
+      "reason": "The Env enum exposes migration lock settings."
+    },
+    {
+      "path": "/lock-options/steps/0/stderr",
+      "pr": 523,
+      "reason": "The CLI validates lock environment variables and recognizes explicit lock options before checking for a URI."
+    },
+    {
+      "path": "/lock-options/steps/1/stderr",
+      "pr": 523,
+      "reason": "The CLI validates lock environment variables and recognizes explicit lock options before checking for a URI."
     }
   ]
 }
