@@ -44,7 +44,7 @@ CI tests on Node.js `22.x` and `24.x` against mongoose `6.12.2`, `7.6.4`, `8.23.
 - Prune old migrations and sync new migrations
 - Create custom templates for migrations
 - Run individual migration up/down using -s, --single
-- Migration lock: processes started together (parallel deploy jobs, NestJS replicas) run each migration once
+- Optional migration lock for parallel deploy jobs and NestJS replicas
 - Supports ESM and CommonJS
 
 ## Installation
@@ -142,7 +142,7 @@ MIGRATE_CONFIG_PATH=./migrate
 MIGRATE_MIGRATIONS_PATH=./migrations
 MIGRATE_TEMPLATE_PATH=./migrations/template.ts
 MIGRATE_AUTOSYNC=false
-MIGRATE_LOCK=true
+MIGRATE_LOCK=false
 MIGRATE_LOCK_TIMEOUT=300000
 MIGRATE_LOCK_COLLECTION=migrations_lock
 ```
@@ -156,7 +156,7 @@ MIGRATE_LOCK_COLLECTION=migrations_lock
 | migrationsPath       | MIGRATE_MIGRATIONS_PATH  | ./migrations | No       | path to the migration files                      |
 | templatePath         | MIGRATE_TEMPLATE_PATH    | -            | No       | template file to use when creating a migration   |
 | autosync             | MIGRATE_AUTOSYNC         | false        | No       | automatically sync new migrations without prompt |
-| lock                 | MIGRATE_LOCK             | true         | No       | take the migration lock, see [Migration lock](#migration-lock) |
+| lock                 | MIGRATE_LOCK             | false        | No       | take the migration lock, see [Migration lock](#migration-lock) |
 | lockTimeout          | MIGRATE_LOCK_TIMEOUT     | 300000       | No       | milliseconds to wait for another process to release the lock |
 | lockCollection       | MIGRATE_LOCK_COLLECTION  | `<collection>_lock` | No | collection that holds the lock               |
 | connectOptions       | -                        | -            | No       | mongoose connection options (config file only)   |
@@ -192,7 +192,7 @@ Options:
   -m, --migrations-path <path>    path to the migration files
   -t, --template-path <path>      template file to use when creating a migration
       --mode <string>             environment mode to use .env.[mode] file
-      --lock <boolean>            take the migration lock before changing migration state (default true)
+      --lock <boolean>            take the migration lock before changing migration state (default false)
       --lock-timeout <ms>         how long to wait for another process to release the lock (default 300000)
       --lock-collection <name>    collection that holds the lock (default <collection>_lock)
   -s, --single                    run single migration (up/down only)
@@ -225,14 +225,16 @@ Note that options are overridden in the following order:
 
 ## Migration lock
 
-`up` and `down` (when there is something to import or run), `create`, `prune`, `sync` and `list` (when there are new files to import) take a lock in MongoDB before they change migration state. When several processes start at once, such as parallel deploy jobs or NestJS replicas that all migrate on bootstrap, one runs the pending migrations and the others wait, then re-read the state and skip what is already applied. A process with no competition takes the lock immediately and does not wait. An `up`, `down` or `list` with nothing to change only reads: it neither waits for nor writes the lock.
+Locking is off by default in 5.5.0. Existing deployments need no additional database permissions. To enable locking, set `lock: true` in the API or config file, pass `--lock true` to the CLI, or set `MIGRATE_LOCK=true` for the CLI. Enable it on every runner and use the same lock collection. Finish older jobs before enabling it because runners without locking do not honor the lease.
+
+With locking enabled, `up` and `down` (when there is something to import or run), `create`, `prune`, `sync` and `list` (when there are new files to import) take a lock in MongoDB before they change migration state. When several processes start at once, such as parallel deploy jobs or NestJS replicas that all migrate on bootstrap, one runs the pending migrations and the others wait, then re-read the state and skip what is already applied. A process with no competition takes the lock immediately and does not wait. An `up`, `down` or `list` with nothing to change only reads: it neither waits for nor writes the lock.
 
 - The lock is one document per migrations collection in `<collection>_lock` (for the default collection, `migrations_lock`). It records the holder (`host:pid:id`), when it was taken, and when its lease expires. The holder renews the 60 second lease every 20 seconds and removes the document when it finishes.
 - A waiting process retries every 500 ms for up to `lockTimeout` milliseconds (default 300000, 5 minutes), then fails with an error naming the holder. The CLI prints one line naming the holder when it starts waiting. `lockTimeout: 0` fails at once instead of waiting. In NestJS that error fails the bootstrap.
 - After a crash or interruption, a waiting process can take over when the lease expires. No manual deletion is necessary.
 - A blocked event loop or a network outage can prevent renewal. Keep host clocks synchronized. The runner checks ownership before invoking a migration and again before recording its state. These checks cannot make application writes and lease ownership atomic. After a takeover, another process may repeat work. Make migrations idempotent and inspect any partial effects before retrying.
 - `list` without new files to import only reads, so a status check does not wait behind a running migration.
-- Changing migration state needs read and write access to the lock collection; creating the TTL index is attempted and skipped if not permitted. `--lock` and `MIGRATE_LOCK` accept only `true` or `false`. Set `lock: false` (`--lock false`, `MIGRATE_LOCK=false`) to run without the lock, as in 5.4.0 and earlier, if your database user cannot write to that collection or you already serialize migrations yourself.
+- With locking enabled, changing migration state needs read and write access to the lock collection; creating the TTL index is attempted and skipped if not permitted. `--lock` and `MIGRATE_LOCK` accept only `true` or `false`. Set `lock: false` (`--lock false`, `MIGRATE_LOCK=false`) to run without the lock, as in 5.4.0 and earlier, if your database user cannot write to that collection or you already serialize migrations yourself.
 
 Databases used by earlier versions with concurrent runs can hold two state documents for the same migration file. When both copies are pending, `up` and `down` run the file once, and the CLI prints `Found 2 state documents for <file>; running it once`. Both documents are kept; delete the extra one yourself if you want `list` to show it once.
 
@@ -382,7 +384,7 @@ import { MigrationModule } from 'ts-migrate-mongoose/nest'
 export class AppModule {}
 ```
 
-Runs all pending up migrations on application bootstrap. Replicas that start together take turns through the [migration lock](#migration-lock), while the lease remains valid. For custom control:
+Runs all pending up migrations on application bootstrap. With `lock: true`, replicas that start together take turns through the [migration lock](#migration-lock), while the lease remains valid. For custom control:
 
 ```typescript
 MigrationModule.forRoot({

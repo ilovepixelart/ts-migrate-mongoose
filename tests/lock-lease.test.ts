@@ -28,7 +28,7 @@ describe('migration lock lease', async () => {
     return s
   }
   const connect = async (s: { dir: string; collection: string }, lockTimeout?: number) => {
-    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, autosync: true, ...(lockTimeout === undefined ? {} : { lockTimeout }) })
+    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, lock: true, autosync: true, ...(lockTimeout === undefined ? {} : { lockTimeout }) })
     open.push(migrator)
     return migrator
   }
@@ -59,7 +59,7 @@ describe('migration lock lease', async () => {
 
   it.each(['sync', 'prune'] as const)('does not write after a takeover at the %s prompt', async (operation) => {
     const s = scenario({ '1700000000000-first.ts': 'export async function up() {}' })
-    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, autosync: false })
+    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, lock: true, autosync: false })
     open.push(migrator)
     const state = admin.collection(s.collection)
     if (operation === 'prune') await state.insertOne({ name: 'missing', createdAt: new Date(1600000000000), state: 'down' })

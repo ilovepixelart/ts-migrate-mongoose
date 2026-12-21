@@ -54,7 +54,7 @@ describe('migration lock', async () => {
   const open: Migrator[] = []
 
   const connect = async (s: Scenario, options: Partial<MigratorOptions> = {}) => {
-    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, autosync: true, ...options })
+    const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, lock: true, autosync: true, ...options })
     open.push(migrator)
     return migrator
   }
@@ -115,7 +115,7 @@ describe('migration lock', async () => {
   describe('NestJS replicas bootstrapping MigrationService at the same time', () => {
     const setup = () => {
       const s = scenario(200)
-      const options = { uri, migrationsPath: s.dir, collection: s.collection, autosync: true }
+      const options = { uri, migrationsPath: s.dir, collection: s.collection, lock: true, autosync: true }
       return { s, replicaA: new MigrationService(options), replicaB: new MigrationService(options) }
     }
 
@@ -145,7 +145,7 @@ describe('migration lock', async () => {
     it('a replica that cannot get the lock in time fails bootstrap with the lock error', async () => {
       const s = scenario()
       await holdLock(s, 60_000)
-      const replica = new MigrationService({ uri, migrationsPath: s.dir, collection: s.collection, autosync: true, lockTimeout: 0 })
+      const replica = new MigrationService({ uri, migrationsPath: s.dir, collection: s.collection, lock: true, autosync: true, lockTimeout: 0 })
       try {
         await expect(replica.onApplicationBootstrap()).rejects.toThrow(/waiting for the migration lock held by 'crashed-host:4242:dead'/)
         expect(await count(s)).toBe(0)
@@ -339,6 +339,21 @@ describe('migration lock', async () => {
       expect(mongoose.connections.length).toBe(before)
     })
 
+    it('uses no lock collection by default through the API or CLI', async () => {
+      const s = scenario()
+      const migrator = await Migrator.connect({ uri, migrationsPath: s.dir, collection: s.collection, autosync: true })
+      open.push(migrator)
+      await migrator.run('up')
+      expect(await count(s)).toBe(1)
+      expect(await collectionExists(`${s.collection}_lock`)).toBe(false)
+
+      const t = scenario()
+      vi.spyOn(console, 'log').mockImplementation(() => undefined)
+      await cli('up', ...cliOptions(t))
+      expect(await count(t)).toBe(1)
+      expect(await collectionExists(`${t.collection}_lock`)).toBe(false)
+    })
+
     it('lock: false neither creates the lock collection nor waits for a held lock', async () => {
       const s = scenario()
       const migrator = await connect(s, { lock: false })
@@ -414,7 +429,7 @@ describe('migration lock', async () => {
       const s = scenario()
       await holdLock(s, 60_000, 'cli_custom_lock')
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
-      await expect(cli('up', ...cliOptions(s), '--lock-timeout', '0', '--lock-collection', 'cli_custom_lock')).rejects.toThrow(/^Timed out after 0 ms .*db.getCollection\("cli_custom_lock"\)/s)
+      await expect(cli('up', ...cliOptions(s), '--lock', 'true', '--lock-timeout', '0', '--lock-collection', 'cli_custom_lock')).rejects.toThrow(/^Timed out after 0 ms .*db.getCollection\("cli_custom_lock"\)/s)
       expect(await count(s)).toBe(0)
     })
 
@@ -434,7 +449,7 @@ describe('migration lock', async () => {
       vi.spyOn(console, 'log').mockImplementation((line: string) => {
         lines.push(line)
       })
-      await cli('up', ...cliOptions(s))
+      await cli('up', ...cliOptions(s), '--lock', 'true')
       const waiting = lines[0] ?? ''
       expect(waiting).toBe(chalk.yellow(waiting.slice(5, -4)))
       expect(waiting.slice(5, -4)).toMatch(/^Waiting up to 300000 ms for the migration lock held by 'crashed-host:4242:dead' since \S+ \(lease expires \S+ unless renewed\)$/)
@@ -450,6 +465,7 @@ describe('migration lock', async () => {
     it('reads MIGRATE_LOCK, MIGRATE_LOCK_TIMEOUT and MIGRATE_LOCK_COLLECTION', async () => {
       const s = scenario()
       await holdLock(s, 60_000, 'env_lock')
+      vi.stubEnv('MIGRATE_LOCK', 'true')
       vi.stubEnv('MIGRATE_LOCK_TIMEOUT', '0')
       vi.stubEnv('MIGRATE_LOCK_COLLECTION', 'env_lock')
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -465,7 +481,7 @@ describe('migration lock', async () => {
       await holdLock(s, 60_000, 'file_lock')
       const waitConfig = path.join(s.dir, 'wait.json')
       const noLockConfig = path.join(s.dir, 'no-lock.json')
-      fs.writeFileSync(waitConfig, JSON.stringify({ lockTimeout: 0, lockCollection: 'file_lock' }))
+      fs.writeFileSync(waitConfig, JSON.stringify({ lock: true, lockTimeout: 0, lockCollection: 'file_lock' }))
       fs.writeFileSync(noLockConfig, JSON.stringify({ lock: false }))
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
       await expect(cli('up', ...cliOptions(s), '-f', waitConfig)).rejects.toThrow(/db.getCollection\("file_lock"\)/)
@@ -490,7 +506,7 @@ describe('migration lock', async () => {
       await cli('--help')
       expect(lines.join('\n')).toContain(
         [
-          '      --lock <boolean>            take the migration lock before changing migration state (default true)',
+          '      --lock <boolean>            take the migration lock before changing migration state (default false)',
           '      --lock-timeout <ms>         how long to wait for another process to release the lock (default 300000)',
           '      --lock-collection <name>    collection that holds the lock (default <collection>_lock)',
         ].join('\n'),
@@ -504,7 +520,7 @@ describe('migration lock', async () => {
 
     it('two CLI processes started together apply a pending migration once', async () => {
       const s = scenario(500)
-      const args = ['--import', 'tsx', cliEntry, 'up', ...cliOptions(s)]
+      const args = ['--import', 'tsx', cliEntry, 'up', ...cliOptions(s), '--lock', 'true']
       const results = await Promise.all([run(process.execPath, args), run(process.execPath, args)])
       expect(await count(s)).toBe(1)
       expect((await stateDocs(s)).length).toBe(1)
