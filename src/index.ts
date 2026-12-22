@@ -491,19 +491,7 @@ export class Migrator {
     const migrationsRan: HydratedDocument<Migration>[] = []
     const migrationsRoot = path.resolve(this.migrationsPath) + path.sep
     for (const migration of migrationsToRun) {
-      const baseMigrationPath = path.resolve(path.join(this.migrationsPath, migration.filename))
-      if (!baseMigrationPath.startsWith(migrationsRoot)) {
-        throw new Error(`Refusing to import migration '${migration.filename}' — resolved path escapes the migrations directory.`)
-      }
-      const migrationFilePath = resolveMigrationFile(baseMigrationPath)
-      const fileUrl = pathToFileURL(migrationFilePath).href
-      // Importing a migration also executes its top-level code.
-      if (lease && !(await lease.confirm())) throw new Error(`Lost the migration lock before importing '${migration.name}'`)
-      const migrationFunctions = (await import(fileUrl)) as MigrationFunctions | MigrationFunctionsDefault
-      const migrationFunction = (migrationFunctions as MigrationFunctionsDefault).default?.[direction] ?? (migrationFunctions as MigrationFunctions)[direction]
-      if (!migrationFunction) {
-        throw new Error(`The '${direction}' export is not defined in ${migration.filename}.`)
-      }
+      const migrationFunction = await this.loadMigration(migration, migrationsRoot, direction, lease)
 
       // Dynamic imports can take longer than a lease. Check immediately before invoking user code.
       if (lease && !(await lease.confirm())) {
@@ -528,5 +516,22 @@ export class Migrator {
     }
 
     return migrationsRan
+  }
+
+  private async loadMigration(migration: Migration, migrationsRoot: string, direction: 'down' | 'up', lease?: Lease) {
+    const baseMigrationPath = path.resolve(path.join(this.migrationsPath, migration.filename))
+    if (!baseMigrationPath.startsWith(migrationsRoot)) {
+      throw new Error(`Refusing to import migration '${migration.filename}' — resolved path escapes the migrations directory.`)
+    }
+    const migrationFilePath = resolveMigrationFile(baseMigrationPath)
+    const fileUrl = pathToFileURL(migrationFilePath).href
+    // Importing a migration also executes its top-level code.
+    if (lease && !(await lease.confirm())) throw new Error(`Lost the migration lock before importing '${migration.name}'`)
+    const migrationFunctions = (await import(fileUrl)) as MigrationFunctions | MigrationFunctionsDefault
+    const migrationFunction = (migrationFunctions as MigrationFunctionsDefault).default?.[direction] ?? (migrationFunctions as MigrationFunctions)[direction]
+    if (!migrationFunction) {
+      throw new Error(`The '${direction}' export is not defined in ${migration.filename}.`)
+    }
+    return migrationFunction
   }
 }
